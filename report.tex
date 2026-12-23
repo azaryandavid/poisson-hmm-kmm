@@ -1,0 +1,243 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm,booktabs}
+\usepackage[margin=24mm,top=24mm,bottom=25mm]{geometry}
+\usepackage{microtype,fancyhdr,pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta}
+\input{figures/colors.tex}
+\usepackage{hyperref}
+\definecolor{paperlink}{RGB}{0,0,114}
+\hypersetup{colorlinks=true,linkcolor=paperlink,citecolor=paperlink,urlcolor=paperlink,
+pdftitle={When sensor snapshots hide a change in dynamics},pdfsubject={Research draft for discussion}}
+\setlength{\parindent}{1.25em}
+\setlength{\intextsep}{10pt}
+\setlength{\emergencystretch}{1em}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Neural Poisson solvers under changing dynamics}
+\fancyhead[R]{\small Research draft \enspace / \enspace \thepage}
+\newcommand{\E}{\mathbb E}
+\newcommand{\R}{\mathbb R}
+\newcommand{\sig}{\operatorname{sigmoid}}
+\newcommand{\logit}{\operatorname{logit}}
+\newcommand{\cov}{\operatorname{Cov}}
+\newtheorem{proposition}{Proposition}
+\title{\vspace{-2.4em}When sensor snapshots hide a change in dynamics\\[4pt]
+\large Validating a neural Poisson solver under Markov switching}
+\author{\small Research draft for discussion}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2.4em}
+\begin{abstract}
+Faster switching between two heating regimes leaves the distribution of each sensor snapshot unchanged. In a Poisson experiment it raises the normalized error of a neural solver with memory from 11.96\% to 26.25\%. Even the exact density ratio of observation pairs gives 16.98\%. We derive the missing conditional term and estimate switching frequency from a learned feature. Allocating half of 192 validation simulations to switches reduces the mean absolute error of this risk estimate from 13.42 to 4.68 percentage points.
+\end{abstract}
+
+\section{A source observed through eight sensors}
+Eight sensors measure heating along a rod. A neural solver uses two snapshots to predict the current temperature. Can the readings alone reveal a rise in prediction error?
+
+\begin{figure}[ht]
+\centering
+\input{figures/observation.tex}
+\caption{Each hidden regime~$Z_t$ determines the distribution of a sensor vector~$Y_t$. Only the two vectors enter the solver. Deployment changes the probability~$\rho$ of staying in the same regime.}
+\label{fig:observation}
+\end{figure}
+
+The rod reaches equilibrium between readings. For unit conductivity and ends held at zero temperature, the signed source~$f_t$ and temperature~$u_t$ satisfy
+\begin{equation}\label{pde}
+-u_t''(x)=f_t(x),\qquad 0<x<1,\qquad u_t(0)=u_t(1)=0\,.
+\end{equation}
+For~$f_t(x)=\sum_{k=1}^{17}a_{tk}\sin(k\pi x)$, twice differentiating the sines verifies the solution
+\begin{equation}\label{field}
+u_t(x)=\pi^{-2}\sum_{k=1}^{17}b_{tk}\sin(k\pi x),\qquad b_{tk}=a_{tk}/k^2\,.
+\end{equation}
+The eight sensors report~$Y_t=Sa_t+\epsilon_t$, where~$S_{ik}=\sin(k\pi \xi_i)$, $\xi_i=(i+(-1)^i\delta)/9$ for~$i=1,\ldots,8$, and~$\epsilon_t\sim N(0,0.02^2I_8)$. The displacement~$\delta$ is a fraction of the uniform spacing. Each layout stays fixed across training and deployment.
+
+\paragraph{Hidden states.}
+In Figure~\ref{fig:observation}, $Z_1$ is uniform on~$\{+,-\}$. The hidden Markov model (HMM) keeps either state with probability~$\rho$ and switches otherwise. Given the states, the two coefficient vectors and both noise vectors are mutually independent. The coefficients are centered Gaussian with diagonal covariance~$V_\pm$, where
+\begin{equation*}
+(V_+)_{kk}=\frac{k^{-2}}{\sum_{j=1}^{17}j^{-2}},\qquad (V_-)_{kk}=(V_+)_{18-k,18-k}\,.
+\end{equation*}
+Both states have equal expected source energy, but~\eqref{field} suppresses high frequencies. Persistence changes from~$p=0.9$ to~$q$ at deployment. The regime proportions and emission laws stay fixed.
+
+\newpage
+\section{A neural solver with one step of memory}
+The course example uses four modes and 33 sensors~\cite{course}. Here eight sensors must distinguish 17 modes. The forward map in~\eqref{pde} is linear, but different source spectra can produce similar readings. A nonlinear branch can combine two linear reconstructions according to the inferred regime.
+
+\paragraph{Why a quadratic score?}
+For~$z\in\{+,-\}$ set~$C_z=SV_zS^\top+0.02^2I_8$ and~$D=\operatorname{diag}(k^{-2})_{k=1}^{17}$. Within a state, the conditional mean of~$b_t$ given~$Y_t=y$ is~$B_z y$, where~$B_z=DV_z S^\top C_z^{-1}$. Indeed, the Gaussian residual~$b_t-B_zY_t$ has zero covariance with~$Y_t$ and is independent of it. Equal prior probabilities give the following posterior log odds from the two Gaussian densities~\cite{flam},
+\begin{equation}\label{odds}
+h_*(y)=\frac12\log\frac{\det C_-}{\det C_+}+\frac12 y^\top(C_-^{-1}-C_+^{-1})y\,.
+\end{equation}
+Thus the conditional mean is a weighted sum of two linear maps with a sigmoid weight.
+
+\paragraph{Architecture.}
+Following the branch and trunk construction of DeepONet~\cite{lu}, use the fixed sine functions in~\eqref{field} as the trunk. They impose both endpoint values exactly. The branch takes whitened sensor values~$\eta=L^{-1}y$, where~$LL^\top$ is the uncentered training second moment and~$L$ is lower triangular. It learns two matrices~$A_1,A_2\in\R^{17\times8}$ and a scalar logit
+\begin{equation*}
+h(y)=c+\sum_{1\le i\le j\le 8} Q_{ij}\eta_i\eta_j,\qquad
+g(y)=\sig(h(y))=\frac{1}{1+\exp(-h(y))}\,.
+\end{equation*}
+The current-only output is~$A_2\eta+g(y)(A_1-A_2)\eta$. Its 309 parameters are fit from sensor and solution pairs. The state labels are withheld from this fit. Squared-error training targets the field, so the learned weights need not be calibrated state probabilities.
+
+\paragraph{Memory.}
+For a pair~$Y=(Y_1,Y_2)$ propagate the first weight using the source transition law, then update it with the second score as in an HMM filter~\cite{rabiner},
+\begin{align}
+v&=1-p+(2p-1)g(Y_1),\qquad
+w=\sig\big(h(Y_2)+\logit(v)\big),\label{update}\\
+\widehat b(Y)&=\big[A_2+w(A_1-A_2)\big]L^{-1}Y_2\,.\nonumber
+\end{align}
+Here~$\logit(v)=\log(v/(1-v))$. The update is exact with~\eqref{odds} and the corresponding conditional maps. In the fitted solver it is an architectural choice. Exchanging the matrices and negating~$h$ leaves the prediction invariant. Setting~$p=1/2$ in~\eqref{update} recovers the current-only network. The memory solver keeps~$p=0.9$ even after deployment.
+
+\paragraph{Loss.}
+Orthogonality gives~$\|\widehat u_2-u_2\|_{L^2(0,1)}^2=|\widehat b-b_2|^2/(2\pi^4)$. Write~$e=\operatorname{tr}(D^2(V_++V_-))/2$ and measure risk in percent of expected solution energy,
+\begin{equation}\label{risk}
+\ell=100\,|\widehat b-b_2|^2/e,\qquad R_q=\E_q[\ell]\,.
+\end{equation}
+All layouts and transition laws share this denominator. At the same relative error, a low-energy solution contributes less to~\eqref{risk}. This criterion can hide large relative errors on individual cases.
+
+\newpage
+\section{What can validation recover?}
+Let~$C=\mathbf1\{Z_1=Z_2\}$ denote persistence. For a fixed solver write~$r_c=\E[\ell\mid C=c]$. The conditional pair laws stay fixed when the transition probability changes. Consequently
+\begin{equation}\label{mixture}
+R_q=q r_1+(1-q)r_0\,.
+\end{equation}
+The current state is uniform even after conditioning on~$C$. A solver using only~$Y_2$ therefore has~$r_1=r_0$. For a solver with memory, the error can depend on the transition even though the marginal distribution of~$Y_2$ stays fixed.
+
+\begin{proposition}\label{prop}
+For~$0<p<1$, $0\le q\le 1$ and any fixed solver with integrable loss, let~$\beta(Y)$ be the target-to-source density ratio of observed pairs. Then
+\begin{equation}\label{bias}
+R_q-\E_p[\beta(Y)\ell]=\frac{q-p}{p(1-p)}\,\E_p[\cov_p(C,\ell\mid Y)]\,.
+\end{equation}
+\end{proposition}
+\begin{proof}
+The full likelihood ratio is~$W=qC/p+(1-q)(1-C)/(1-p)$ by invariance within each stratum. Integrating out the hidden variables gives~$\beta(Y)=\E_p[W\mid Y]$. Subtracting the weighted risk from~$\E_p[W\ell]$ and conditioning on~$Y$ leaves~$\E_p[\cov_p(W,\ell\mid Y)]$. The slope of~$W$ as a function of~$C$ gives~\eqref{bias}.
+\end{proof}
+An exact match of observation distributions can still assign the wrong fraction of errors to switches. To measure this effect, define~$d(y)=2\sig(h_*(y))-1$. Relative to the product of the two stationary marginals, summing over the four state pairs gives the observation density
+\begin{equation}\label{density}
+F_\rho(Y)=1+(2\rho-1)d(Y_1)d(Y_2),\qquad \beta(Y)=F_q(Y)/F_p(Y)\,.
+\end{equation}
+Indeed, the two state densities relative to their average are~$1+d$ and~$1-d$. Their equally weighted same-state products give~$1+d(Y_1)d(Y_2)$, and switching reverses the sign.
+
+\paragraph{Estimate the transition mix.}
+Simulations can record~$C$ for source validation. Following kernel class proportion estimation~\cite{iyer}, take~$s(y)=2g(y)-1$, $T=s(Y_1)s(Y_2)$ and~$\mu_c=\E[T\mid C=c]$. If~$m_z=\E[s(Y_t)\mid Z_t=z]$, conditional independence gives~$\mu_1=(m_+^2+m_-^2)/2$ and~$\mu_0=m_+m_-$. Hence
+\begin{equation}\label{match}
+\mu_1-\mu_0=\tfrac12(m_+-m_-)^2,\qquad
+\widehat q=\operatorname{clip}_{[0,1]}\frac{\overline T_{\rm target}-\widehat\mu_0}{\widehat\mu_1-\widehat\mu_0}\,.
+\end{equation}
+For positive contrast the population moments identify~$q$ because~$\E_q T=q\mu_1+(1-q)\mu_0$. The clipped estimate minimizes squared mean mismatch for this single feature. Here~$\widehat\mu_c$ is the source sample mean of~$T$ within stratum~$c$, and~$\overline T_{\rm target}$ averages target pairs. With~$\widehat r_c$ the mean source loss in the same stratum, the risk estimate is
+\begin{equation*}
+\widehat R_{\rm tr}=\widehat q\widehat r_1+(1-\widehat q)\widehat r_0\,.
+\end{equation*}
+The feature is unchanged by a global swap of the learned branches. When the contrast vanishes, its first moment alone cannot identify~$q$.
+
+\paragraph{A negative control.}
+At~$\delta=0$, $\sin((18-k)\pi i/9)=-\sin(k\pi i/9)$. The covariance matrices~$C_+$ and~$C_-$ coincide. The past reading then carries no information about either regime and is independent of the current source and observation. Both risks~$r_c$ agree. All observed pair laws coincide, so even infinitely many unlabeled pairs cannot identify~$q$.
+
+
+\newpage
+\section{Numerical design}
+Each observation pair is an independent two-step trajectory. This isolates a single transition and avoids counting overlapping windows as independent observations. At each~$\delta\in\{0,0.025,0.05,0.10,0.20\}$, fit four networks. Compare the same fitted solvers at~$q=0.9,0.5,0.1$. The last setting reverses the relative frequencies of persistence and switching.
+
+\paragraph{Training.}
+Draw 8,192 independent single frames at stationarity. Minimize mean squared coefficient distance using Adam~\cite{adam} with shuffled batches of 256, moment parameters~$(0.9,0.999)$ and numerical constant~$10^{-8}$. Initialize all parameters independently from~$N(0,0.02^2)$. Use step sizes~$0.01$, $0.002$ and~$0.0004$ for 40, 20 and 10 epochs, respectively. Retain the epoch with smallest squared error on 2,048 separate frames. Freeze the model before drawing validation pairs. A linear least-squares baseline uses the same training frames and no intercept.
+
+\paragraph{Estimators.}
+In each of 12 repetitions per fit, draw~$n=192$ labeled source pairs and 192 unlabeled target pairs. Across target laws reuse the current source, noise and random numbers for switching. The plain estimator averages source losses. Kernel mean matching (KMM)~\cite{huang} uses either~$Y_2$ alone or the concatenated pair. For source features~$X_i$ and target features~$U_j$, define~$K_{ij}=k(X_i,X_j)$ and~$a_i=\sum_j k(X_i,U_j)$. Use the Gaussian kernel~$k(x,y)=\exp(-|x-y|^2/(2h^2))$ with~$h$ the median pooled distance between distinct records. Solve
+\begin{equation*}
+\min_{0\le w_i\le10,\ \sum_i w_i=n}\ w^\top K w-2a^\top w+0.1|w-\mathbf1|^2,\qquad
+\widehat R=\frac1n\sum_i w_i\ell_i\,.
+\end{equation*}
+The penalty stabilizes finite-sample weights. Projected accelerated gradient solves the quadratic program to a maximum projected residual below~$10^{-6}$ for half this objective. The exact-ratio control uses~\eqref{density} and normalizes its weights to sum to~$n$. It has access to both transition laws and the true emission densities.
+
+\paragraph{Two simulation designs.}
+The transition method~\eqref{match} uses the simulator's stay/switch label on the same 192 source pairs. Only about 19 switches are expected. A follow-up design simulates exactly 96 pairs from each stratum using fresh sources, retaining the original target sample. Both designs count the same number of labeled pairs. If a stratum is empty, pool the losses. For an exact tie of sample feature means, use the validation design's nominal persistence. No target states or target solutions enter the estimators.
+
+\paragraph{Reference calculation.}
+For 65,536 independent pairs with~$\rho=1/2$, integrate over current solution uncertainty. In state~$z$, the conditional expected loss is
+\begin{equation*}
+\ell_z(Y)=\frac{100}{e}\left(|\widehat b(Y)-B_zY_2|^2+
+\operatorname{tr}(DV_zD-B_z C_z B_z^\top)\right)\,.
+\end{equation*}
+The trace is the residual variance from Gaussian conditioning. Average the sum over~$z=\pm1$ of~$\ell_z(Y)(1+z d(Y_2))(1+z(2q-1)d(Y_1))/2$. The factors multiplying~$\ell_z$ are the joint densities of the current state and pair relative to the product law. As a check on the same draws, weight realized losses by~$2q$ for stays and~$2(1-q)$ for switches.
+
+\newpage
+\section{Results}
+At~$\delta=0.05$ the memory update lowers the source risk from~$14.92$ to~$11.96$ percent. Frequent switching raises the same solver's risk to~$26.25$ percent. Its current-only counterpart retains its performance by stationarity. Linear least squares gives~$29.38$ percent across all three transition laws. Figure~\ref{fig:risk} shows how sensor placement changes these comparisons.
+
+\begin{figure}[ht]
+\centering
+\input{figures/risk.tex}
+\caption{Log scale, five simulated layouts. Reference risks average four fits. Validation estimates average 12 repetitions per fit. Open circles nearly coincide with the reference means.}
+\label{fig:risk}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Frequent switching ($q=0.1$). Source and target risks, three validation estimates and the population observed-ratio limit, in percent. All columns are Monte Carlo averages.}
+\label{tab:risks}
+\medskip
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$\delta$ & Source & Target & Current KMM & Pair KMM & Balanced & Exact ratio limit\\
+\midrule
+0     & 50.84 & 50.84 & 49.78 & 50.00 & 51.34 & 50.84\\
+0.025 & 31.24 & 43.20 & 32.23 & 32.86 & 42.68 & 33.82\\
+0.050 & 11.96 & 26.25 & 12.52 & 12.89 & 26.55 & 16.98\\
+0.100 &  2.12 &  6.27 &  2.05 &  2.01 &  6.23 &  4.06\\
+0.200 &  1.65 &  3.51 &  1.59 &  1.61 &  3.63 &  3.31\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Where reweighting loses information.}
+At~$\delta=0.05$, replacing pair KMM by the population ratio calculation raises the estimate from~$12.89$ to~$16.98$. This still leaves about~$9.27$ percentage points of error. Equation~\eqref{bias} attributes that remainder to the association of switching with loss conditional on the observed pair. KMM on the current frame receives identically distributed target data across the three laws. In this paired experiment its estimate is exactly the same in all three cases.
+
+\paragraph{Variation between fits.}
+At~$q=0.1$ the standard deviation across fits rises from~$0.32$ points at~$\delta=0.05$ to~$2.44$ at~$\delta=0.20$. At the latter layout one network gives~$7.17$ percent and the others give~$2.22$--$2.33$ percent. All four fits enter the averages.
+
+\newpage
+\section{How many switches reach validation?}
+Table~\ref{tab:mae} averages the absolute difference between each estimate and its fitted network's reference risk. Scarce switches make the natural-count estimate unstable.
+
+\begin{table}[ht]
+\centering
+\caption{Mean absolute error in points at~$\delta=0.05$ over four fits with 12 paired runs each. The exact-ratio and known-persistence rows use the true~$q$.}
+\label{tab:mae}
+\medskip
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Validation method & $q=0.9$ & $q=0.5$ & $q=0.1$\\
+\midrule
+Plain source average & 2.90 & 6.74 & 13.87\\
+Current-frame KMM & 3.10 & 6.85 & 13.73\\
+Pair KMM & 3.50 & 6.60 & 13.36\\
+Exact pair ratio, finite sample & 2.90 & 5.33 & 10.07\\
+Transition matching, natural counts & 2.92 & 8.74 & 13.42\\
+Transition matching, balanced counts & 2.98 & 3.29 & 4.68\\
+Known persistence, balanced counts & 2.59 & 2.75 & 4.53\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At~$q=0.1$ the natural-count estimate averages~$26.93$ percent against a reference of~$26.25$, yet its mean absolute error is~$13.42$ points. For known~$q$ and independent stratum samples of sizes~$n_1,n_0$, the variance is
+\begin{equation*}
+q^2\frac{\operatorname{Var}(\ell\mid C=1)}{n_1}
++(1-q)^2\frac{\operatorname{Var}(\ell\mid C=0)}{n_0}\,.
+\end{equation*}
+At~$q=0.1$ the second term receives weight~$0.81$. Balancing raises the switch count about fivefold and lowers the error even with known~$q$ (13.11 to 4.53 points). At~$q=0.9$ plain validation slightly outperforms balanced matching (2.90 versus 2.98 points).
+
+\paragraph{Scope.}
+Balanced sampling requires a simulator that can label and generate transitions. Changing emissions can alter both losses in~\eqref{mixture}. Weak contrast in~\eqref{match} amplifies sampling error. With uniform sensors, the risk is constant and any apparent transition signal is noise. Repetitions share fitted models, so the dispersions are descriptive. One dependent time series would require a separate sampling analysis.
+
+\begin{thebibliography}{9}\small
+\setlength{\itemsep}{2pt}
+\bibitem{course} L. Li. Neural networks for scientific computing. Lecture 4, Neural Operators I, slides 37--38 and accompanying 1D Poisson demonstration. HIMIS course materials.
+\bibitem{lu} L. Lu, P. Jin, G. Pang, Z. Zhang and G. E. Karniadakis. \href{https://doi.org/10.1038/s42256-021-00302-5}{Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators}. Nature Machine Intelligence 3, 218--229, 2021.
+\bibitem{flam} J. T. Fl{\aa}m, D. Zachariah, M. Vehkaper{\"a} and S. Chatterjee. \href{https://arxiv.org/abs/1210.4381}{The linear model under mixed Gaussian inputs: designing the transfer matrix}. IEEE Trans. Signal Process. 61, 5247--5259, 2013.
+\bibitem{rabiner} L. R. Rabiner. \href{https://doi.org/10.1109/5.18626}{A tutorial on hidden Markov models and selected applications in speech recognition}. Proc. IEEE 77, 257--286, 1989.
+\bibitem{iyer} A. Iyer, S. Nath and S. Sarawagi. \href{https://proceedings.mlr.press/v32/iyer14.html}{Maximum mean discrepancy for class ratio estimation: convergence bounds and kernel selection}. ICML, PMLR 32, 530--538, 2014.
+\bibitem{adam} D. P. Kingma and J. Ba. \href{https://arxiv.org/abs/1412.6980}{Adam: a method for stochastic optimization}. ICLR, 2015.
+\bibitem{huang} J. Huang, A. Gretton, K. Borgwardt, B. Sch{\"o}lkopf and A. J. Smola. \href{https://proceedings.neurips.cc/paper/2006/hash/a2186aa7c086b46ad4e8bf81e2a3a19b-Abstract.html}{Correcting sample selection bias by unlabeled data}. NIPS 19, 2006.
+\end{thebibliography}
+\end{document}
