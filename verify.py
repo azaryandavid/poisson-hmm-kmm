@@ -126,7 +126,7 @@ def figures(summary, balanced):
         if row["rho"] == .1:
             lines.append(" ".join(str(v) for v in (row["delta"], row["source"], row["single"],
                          row["risk"], row["pair"], strat["estimate"], row["ratio_limit"])))
-    (folder / "curves.dat").write_text("\n".join(lines) + "\n", encoding="ascii")
+    (folder / "curves.dat").write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
 
 
 if __name__ == "__main__":
