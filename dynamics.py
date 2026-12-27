@@ -4,16 +4,18 @@ Every sample is an independent length-two trajectory. Transition labels are
 available from the simulator for source validation only. The target estimators
 receive sensor vectors, never target regimes, transitions or solutions.
 """
+import csv
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from scipy.special import expit, logit
 from threadpoolctl import threadpool_limits
 
-from experiment import OUT, norm2, save_csv
-from model import GAIN, K, M, Law, basis, draw, fit, inputs, observe, references, sensors
-from shift import conditional_errors, kmm
+from kmm import kmm
+from model import GAIN, K, M, Law, basis, draw, fit, gaussian_map, inputs, observe, references, sensors
 
+OUT = Path(__file__).resolve().parent / "results"
 LAW = Law()
 SCALE = 100 / LAW.energy
 P = .9
@@ -23,6 +25,20 @@ FITS = 4
 REPEATS = 12
 N = 192
 METHODS = ("plain", "current", "pair", "ratio", "transition", "known")
+
+
+def norm2(x):
+    """Squared Euclidean norm for each row."""
+    return np.einsum("ij,ij->i", x, x)
+
+
+def save_csv(path, rows):
+    temp = path.with_suffix(".tmp")
+    with temp.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=rows[0].keys(), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    temp.replace(path)
 
 
 @dataclass
@@ -75,6 +91,17 @@ def pair_density(product, rho):
     return 1 + (2 * rho - 1) * product
 
 
+def conditional_errors(y, prediction, sampling, law):
+    """Expected loss given the readings and each of the two regimes."""
+    errors = []
+    for variance in law.variances:
+        covariance, weights = gaussian_map(sampling, variance, law.sigma)
+        residual_energy = variance @ (GAIN ** 2) - np.sum(weights * (covariance @ weights))
+        mean_error = norm2(prediction - y @ weights)
+        errors.append((100 / law.energy) * (residual_energy + mean_error))
+    return np.column_stack(errors)
+
+
 def reference_batch(model, sampling, seed, ols):
     # Under rho=1/2 the observations have product law. Integrate the conditional
     # losses for every rho against the same sample, reducing Monte Carlo noise.
@@ -118,7 +145,7 @@ def reference(model, sampling, seed, ols):
     return results
 
 
-def estimate(model, sampling, val, target):
+def estimate(model, val, target):
     """Each estimator uses the same fixed solver and labeled source losses."""
     prediction, score = predict(model, val)
     _, new_score = predict(model, target)
@@ -166,7 +193,7 @@ def run_case(index):
         product = old * now
         for rho in TARGETS:
             target = pairs(N, seed + 11 + repeat * 2, sampling, rho)
-            row = estimate(model, sampling, val, target)
+            row = estimate(model, val, target)
             weights = pair_density(product, rho) / pair_density(product, P)
             row["ratio"] = np.average(losses, weights=weights)
             row["known"] = rho * row["stay"] + (1 - rho) * row["switch"]

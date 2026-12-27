@@ -11,7 +11,7 @@ from dynamics import (FITS, LAYOUTS, OUT, P, REPEATS, TARGETS,
                       Pairs, aggregate, basis, contrasts, estimate, pair_density,
                       pairs, predict, sensors)
 from model import GAIN, K, M, Predictor, forward, gradients, initialize, inputs
-from shift import PENALTY, kmm
+from kmm import PENALTY, kmm
 
 
 def read(name):
@@ -58,7 +58,7 @@ def check_math():
     target = pairs(80, 13, s, .1)
     val = pairs(80, 8, s, P)
     clean = Pairs(target.previous, target.current, None, None)
-    assert estimate(model, s, val, clean) == estimate(model, s, val, target)
+    assert estimate(model, val, clean) == estimate(model, val, target)
     first, second = contrasts(target, s)
     for rho in TARGETS:
         brute = sum((rho if i == j else 1 - rho) * (1 + i * first) * (1 + j * second) / 2

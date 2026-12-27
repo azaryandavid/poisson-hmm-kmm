@@ -1,68 +1,66 @@
-# Когда одиночные измерения скрывают смену динамики
+# When Sensor Snapshots Hide a Change in Dynamics
 
-[Отчёт на английском](output/pdf/report.pdf) · [Ноутбук для разбора](explore.ipynb) · [Исходник статьи](report.tex) · [Карта лекций](course.md)
+**Validating a neural Poisson solver under Markov switching**
 
-**Вопрос.** Как проверить точность сети с памятью после смены режима работы оборудования, если доступны новые измерения источника, но нет новых температурных профилей?
+[Report (PDF)](output/pdf/report.pdf) · [Notebook](explore.ipynb) · [Experimental results](results/) · [LaTeX source](report.tex)
 
-![Скрытый режим Z₁ переходит в Z₂. Нейросеть получает измерения Y₁ и Y₂ и предсказывает текущий температурный профиль.](figures/observation.png)
+Can we tell when a neural solver with memory starts making larger errors if all we have are new sensor readings? This course project studies a rod that can be heated in two ways. A hidden Markov chain controls how often the heating pattern changes. The solver uses two consecutive readings to estimate the current temperature profile.
 
-Уравнение Пуассона описывает установившуюся температуру стержня. Между наблюдениями он успевает прийти к равновесию. Скрытая марковская цепь (HMM) определяет тип нагрева. Режимы занимают одинаковую долю времени, но могут чередоваться с разной частотой. Восемь датчиков измеряют нагрев. Сеть восстанавливает всю температуру. Для каждого примера есть точное решение в синусах, поэтому эксперимент можно проверить без численного решения уравнения на сетке.
+![Two hidden heating regimes generate two sensor readings. Both readings go into the neural solver, which predicts the current temperature profile.](figures/observation.png)
 
-## Как читать результаты
+## What the experiment shows
 
-Вероятность сохранения режима в исходных условиях равна 0,9. При переносе меняем её на $q$. Параметр $\delta$ задаёт чередующийся сдвиг датчиков в долях шага. При $\delta=0{,}05$ и $q=0{,}1$ в проекте получены следующие значения.
+The probability of staying in the same regime drops from 90% to 10%. The two regimes still occur equally often, so a single snapshot has the same distribution in both settings. The trained solver still expects the old switching frequency.
 
-| Что измерили | Результат | Как понимать |
-|---|---:|---|
-| Риск сети с памятью на исходных данных | 11,96% | Эталонный нормированный квадрат ошибки при $q=0{,}9$ |
-| Риск той же сети после переноса | 26,25% | Эталон на новых данных |
-| Риск сети с отключённой памятью | 14,92% | Одинаков в среднем при любом $q$ |
-| KMM по парам наблюдений | 12,89% | Средняя оценка нового риска |
-| Взвешивание по точному отношению плотностей | 16,98% | Предел при бесконечной выборке, вычисленный методом Монте-Карло |
-| Оценка по переходам, 96 сохранений и 96 переключений | 26,55% | Средняя оценка нового риска |
-| Абсолютная ошибка последнего метода | 4,68 п. п. | Модуль отклонения считали до усреднения |
+| At a sensor displacement of 5% of the grid spacing | Normalized error |
+| --- | ---: |
+| Solver with memory, before the change | 11.96% |
+| Same solver, after the change | **26.25%** |
+| Solver using only the current reading | 14.92% |
+| Target error estimated by kernel mean matching on reading pairs | 12.89% |
+| Target error estimated with the exact density ratio of reading pairs | 16.98% |
+| Target error estimated from balanced simulations of stays and switches | 26.55% |
 
-Риск — средняя квадратичная ошибка поля в $L^2(0,1)$, делённая на ожидаемый квадрат нормы точного решения, в процентах. Ошибка оценки риска выражена в процентных пунктах. У величин разные знаменатели и смысл.
+The error is the mean squared distance between the predicted and exact temperature profiles, divided by the expected squared norm of the exact profile. The last three rows estimate the error of the solver with memory after the change.
 
-**Почему KMM пропускает часть ошибки.** Kernel Mean Matching подбирает веса, чтобы приблизить распределение наблюдений к целевому. Пусть вчерашний и сегодняшний сигналы плохо различают тип нагрева. Для одной и той же пары сигналов вероятность переключения зависит от динамики. При новом $q$ даже среди одинаковых пар может стать больше случаев, в которых сеть ошибочно доверяет прошлому. Формула (7) в отчёте показывает остаток через условную ковариацию индикатора сохранения режима и ошибки.
+Section 3 of the report explains why even exact reweighting can fall short. For the same observed pair, a switch can be more likely under the new dynamics, changing the expected prediction error. The transition-based estimator uses simulator labels to measure the error separately on stays and switches, then estimates their proportions from unlabeled target readings. With 192 labeled pairs, simulating equal numbers of both transitions reduced the mean absolute error of this estimate from **13.42 to 4.68 percentage points** in this experiment. This design requires a simulator that can generate both types of transition.
 
-**Что делает оценка по переходам.** Для каждой размеченной симуляции известно, сохранился ли режим. Считаем среднюю ошибку в обеих группах. На целевых парах оцениваем доли этих групп по среднему произведению двух выходов сети, каждый из которых переведён в диапазон от −1 до 1. Смешиваем групповые ошибки с оценёнными долями. Применяется предположение, что меняется только частота переключений. Методу нужна информация симулятора о переходах в исходных примерах. Балансировка дополнительно требует возможности генерировать каждый тип перехода по запросу.
+## Reproduce the results
 
-В таблице 2 сравниваются и отрицательные результаты. Если $q=0{,}9$, обычная оценка без весов даёт MAE 2,90 п. п., балансировка с оценкой доли даёт 2,98 п. п. При $\delta=0$ оба режима статистически неразличимы, риск постоянен. В основной работе каждая пара — отдельная траектория длины два. Для перекрывающихся окон длинной зависимой записи потребуется отдельный анализ.
+The experiments use synthetic data and run on a CPU. The notebook illustrates the sensor ambiguity, fits one model, and plots how the prediction error varies with the switching frequency. The saved outputs can be read on GitHub. To rerun them, open the notebook in Jupyter or VS Code and run all cells from the repository root. The reported experiments used Python 3.14.
 
-## Как проверить самому
+From the repository root, install the dependencies and check the included results.
 
-Открой [ноутбук](explore.ipynb) в Jupyter или VS Code из этой папки. В нём сохранены вычисления, две иллюстрации и отдельный эксперимент при $q=0{,}65$. Самостоятельная часть для индивидуального отчёта — выбрать новые условия, до вычислений сформулировать гипотезу о пользе памяти и проверить её на нескольких обучениях. Начни с вопроса, можно ли использовать один порог отключения памяти для разных сеток. На равномерной сетке ожидается нулевой наклон. Там пересечение с почти горизонтальной прямой численно неустойчиво.
-
-- В [данных по моделям](results/dynamics_models.csv) выбери одно значение delta и один trial. Возьми риски при двух разных rho и найди прямую как функцию rho. Поле single задаёт горизонтальный уровень при отключённой памяти. Сравни прогноз с прямым расчётом на новых парах.
-- По [первичным результатам](results/dynamics_trials.csv) проверь, почему близость средних двух оценок может сочетаться с большой средней абсолютной ошибкой. Сопоставь со [сбалансированным дизайном](results/balanced_trials.csv).
-- В отчёте укажи, какая информация доступна каждому методу. Оценка с точным отношением плотностей знает параметры обоих законов. Метод по переходам знает исходные метки симулятора. Применимость к реальным измерениям зависит от того, может ли симулятор воспроизвести оба условных распределения.
-
-Англоязычный PDF — исследовательский черновик, подготовленный с помощью ИИ. По условиям курса итоговая индивидуальная работа требует самостоятельной проверки и авторского анализа. Вопрос об оценке риска возник в совместной работе по пространственной валидации. Постановка с HMM, нейросетевой решатель и вычисления разработаны для этого проекта.
-
-## Воспроизведение
-
-В рабочей папке проверено на Windows, Python 3.14.0, NumPy 2.3.4, SciPy 1.16.3, threadpoolctl 3.6.0. Ноутбуку дополнительно нужны Jupyter и Matplotlib. Основной расчёт выполняется на CPU. Внешние наборы данных и GPU не требуются. Из каталога с этим файлом запусти команды последовательно.
-
-~~~powershell
+~~~sh
 python -m pip install -r requirements.txt
-python -B dynamics.py
-python -B balanced.py
-python -B verify.py
+python verify.py
 ~~~
 
-Для быстрой проверки при наличии сохранённых CSV достаточно последней команды. Она сравнивает сводные и исходные данные, проверяет градиенты сети, тождества HMM, независимость оценок от скрытых целевых меток, KMM вторым оптимизатором и пересоздаёт данные графика. Скрипты обновляют одноимённые CSV. Числа в тексте и таблицах LaTeX записаны для приложенной конфигурации.
+To regenerate the results from the fixed random seeds, run these scripts in order.
 
-- [model.py](model.py) задаёт смесь, точное решение, прямой проход, градиенты и Adam.
-- [dynamics.py](dynamics.py) генерирует пары, применяет формулу (4), вычисляет эталонные риски и сравнивает оценки. В [shift.py](shift.py) находятся функции KMM и условных потерь. [experiment.py](experiment.py) содержит общие операции с нормами и CSV.
-- [balanced.py](balanced.py) повторяет обучение с теми же начальными значениями, генерирует поровну два типа переходов и использует те же целевые пары. [verify.py](verify.py) запускает проверки.
-- [Основная сводка](results/dynamics_summary.csv) и [сводка по балансировке](results/balanced_summary.csv) содержат средние и стандартные отклонения. По 12 повторов используют каждую из четырёх обученных моделей. Для оценки вариации между моделями единица наблюдения — одно обучение.
-- Для повтора с индексом $j=0,1,2,3$ начальное значение генератора $s=300000+10000j$. Обучение и ранняя остановка используют $s,s+1$, параметры и порядок батчей — $s+2,s+1002$. Для повторов $i=0,\ldots,11$ валидация и целевые признаки берут $s+10+2i,s+11+2i$. Шестнадцать блоков эталона по 4096 пар берут $s+100,\ldots,s+115$, балансировка — $s+200+2i,s+201+2i$. Значения общие для сравниваемых геометрий и частот переключения.
+~~~sh
+python dynamics.py
+python balanced.py
+python verify.py
+~~~
 
-Сборка статьи из этой папки требует pdfLaTeX с pgfplots. Повтори команду для разрешения ссылок.
+| File | Contents |
+| --- | --- |
+| [model.py](model.py) | Source simulation, exact Poisson solution, and neural solver training |
+| [dynamics.py](dynamics.py) | Main experiment with independent pairs of observations |
+| [kmm.py](kmm.py) | Kernel mean matching for the validation baselines |
+| [balanced.py](balanced.py) | Experiment with equal numbers of stays and switches |
+| [verify.py](verify.py) | Numerical checks, summary checks, and data for the report figure |
+| [dynamics_models.csv](results/dynamics_models.csv) | Reference errors and baselines for each trained solver |
+| [dynamics_trials.csv](results/dynamics_trials.csv), [balanced_trials.csv](results/balanced_trials.csv) | Per-run validation estimates |
+| [dynamics_summary.csv](results/dynamics_summary.csv), [balanced_summary.csv](results/balanced_summary.csv) | Results grouped by sensor layout and switching probability |
 
-~~~powershell
+To build the report, run the following command twice with a TeX installation that includes PGFPlots.
+
+~~~sh
 pdflatex -interaction=nonstopmode -halt-on-error -output-directory=output/pdf report.tex
 ~~~
 
-На первой странице отчёта показана [схема наблюдений](figures/observation.tex), на пятой — [графики риска](figures/risk.tex). Обе иллюстрации сделаны в TikZ. В [карте курса](course.md) разобраны дополнительные эксперименты с PCA, поиском соседей и длинными траекториями. Для сверки с учебными материалами указаны имена файлов и номера слайдов.
+## Use of AI
+
+OpenAI Codex assisted with implementing and debugging the Python code, drafting documentation, and editing the report. The repository includes the scripts and numerical checks needed to reproduce the reported results.

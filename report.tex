@@ -9,14 +9,15 @@
 \usepackage{hyperref}
 \definecolor{paperlink}{RGB}{0,0,114}
 \hypersetup{colorlinks=true,linkcolor=paperlink,citecolor=paperlink,urlcolor=paperlink,
-pdftitle={When sensor snapshots hide a change in dynamics},pdfsubject={Research draft for discussion}}
+pdftitle={When sensor snapshots hide a change in dynamics},
+pdfauthor={David Azaryan},pdfsubject={Neural Networks for Scientific Computing}}
 \setlength{\parindent}{1.25em}
 \setlength{\intextsep}{10pt}
 \setlength{\emergencystretch}{1em}
 \setlength{\headheight}{14pt}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small Neural Poisson solvers under changing dynamics}
-\fancyhead[R]{\small Research draft \enspace / \enspace \thepage}
+\fancyhead[R]{\small\thepage}
 \newcommand{\E}{\mathbb E}
 \newcommand{\R}{\mathbb R}
 \newcommand{\sig}{\operatorname{sigmoid}}
@@ -25,7 +26,7 @@ pdftitle={When sensor snapshots hide a change in dynamics},pdfsubject={Research 
 \newtheorem{proposition}{Proposition}
 \title{\vspace{-2.4em}When sensor snapshots hide a change in dynamics\\[4pt]
 \large Validating a neural Poisson solver under Markov switching}
-\author{\small Research draft for discussion}
+\author{David Azaryan}
 \date{}
 \begin{document}
 \maketitle
@@ -228,10 +229,13 @@ q^2\frac{\operatorname{Var}(\ell\mid C=1)}{n_1}
 At~$q=0.1$ the second term receives weight~$0.81$. Balancing raises the switch count about fivefold and lowers the error even with known~$q$ (13.11 to 4.53 points). At~$q=0.9$ plain validation slightly outperforms balanced matching (2.90 versus 2.98 points).
 
 \paragraph{Scope.}
-Balanced sampling requires a simulator that can label and generate transitions. Changing emissions can alter both losses in~\eqref{mixture}. Weak contrast in~\eqref{match} amplifies sampling error. With uniform sensors, the risk is constant and any apparent transition signal is noise. Repetitions share fitted models, so the dispersions are descriptive. One dependent time series would require a separate sampling analysis.
+Balanced sampling requires a simulator that can generate labeled transitions. Changes in emissions can alter both losses in~\eqref{mixture}, and weak contrast in~\eqref{match} amplifies sampling error. The reported dispersions describe repetitions with shared fits. A single time series would require a separate sampling analysis.
+
+\paragraph{Use of AI.}
+OpenAI Codex assisted with implementing and debugging the Python code and with drafting and editing the text.
 
 \begin{thebibliography}{9}\small
-\setlength{\itemsep}{2pt}
+\setlength{\itemsep}{0pt}
 \bibitem{course} L. Li. Neural networks for scientific computing. Lecture 4, Neural Operators I, slides 37--38 and accompanying 1D Poisson demonstration. HIMIS course materials.
 \bibitem{lu} L. Lu, P. Jin, G. Pang, Z. Zhang and G. E. Karniadakis. \href{https://doi.org/10.1038/s42256-021-00302-5}{Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators}. Nature Machine Intelligence 3, 218--229, 2021.
 \bibitem{flam} J. T. Fl{\aa}m, D. Zachariah, M. Vehkaper{\"a} and S. Chatterjee. \href{https://arxiv.org/abs/1210.4381}{The linear model under mixed Gaussian inputs: designing the transfer matrix}. IEEE Trans. Signal Process. 61, 5247--5259, 2013.
