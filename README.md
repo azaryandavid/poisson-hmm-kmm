@@ -1,8 +1,8 @@
 # When Sensor Snapshots Hide a Change in Dynamics
 
-**Validating a neural Poisson solver under Markov switching**
+Validating a neural Poisson solver under Markov switching**
 
-[Report (PDF)](output/pdf/report.pdf) · [Notebook](explore.ipynb) · [Experimental results](results/) · [LaTeX source](report.tex)
+[Report (PDF)](output/pdf/report.pdf) · [Notebook](explore.ipynb) · [Experimental results](results/) · [LaTeX](report.tex)
 
 Can we tell when a neural solver with memory starts making larger errors if all we have are new sensor readings? This course project studies a rod that can be heated in two ways. A hidden Markov chain controls how often the heating pattern changes. The solver uses two consecutive readings to estimate the current temperature profile.
 
@@ -68,7 +68,6 @@ python verify.py
 | [dynamics_trials.csv](results/dynamics_trials.csv), [balanced_trials.csv](results/balanced_trials.csv) | Per-run validation estimates |
 | [dynamics_summary.csv](results/dynamics_summary.csv), [balanced_summary.csv](results/balanced_summary.csv) | Results grouped by sensor layout and switching probability |
 
-**Build the report.** After running `verify.py`, use the command below twice from the repository root with a TeX installation that includes PGFPlots. The PDF is written to `output/pdf/report.pdf`.
 
 ~~~sh
 pdflatex -interaction=nonstopmode -halt-on-error -output-directory=output/pdf report.tex
@@ -78,4 +77,4 @@ The report's Table 1 uses the mean risks at `rho = 0.1`, and Table 2 uses mean a
 
 ## Use of AI
 
-OpenAI Codex assisted with implementing and debugging the Python code, drafting documentation, and editing the report. The repository includes the scripts and numerical checks needed to reproduce the reported results.
+OpenAI Codex assisted with implementing and debugging the Python code. The repository includes the scripts and numerical checks needed to reproduce the reported results. Btw astra is not really good at writing reports.
