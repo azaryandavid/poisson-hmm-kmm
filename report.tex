@@ -32,11 +32,11 @@ pdfauthor={David Azaryan},pdfsubject={Neural Networks for Scientific Computing}}
 \maketitle
 \vspace{-2.4em}
 \begin{abstract}
-Faster switching between two heating regimes leaves the distribution of each sensor snapshot unchanged. In a Poisson experiment it raises the normalized error of a neural solver with memory from 11.96\% to 26.25\%. Reweighting by the exact density ratio of observation pairs estimates 16.98\%. We derive the residual bias and estimate the new switching frequency from a learned feature. With 192 labeled validation pairs, balancing stays and switches reduces this estimator's mean absolute error from 13.42 to 4.68 percentage points.
+We test whether unlabeled sensor readings can reveal an increase in the error of a neural Poisson solver. In a two-state heating model, faster switching leaves the distribution of a single reading unchanged. For one sensor layout, the solver's error rises from 11.96\% to 26.25\%, while exact reweighting of observation pairs gives 16.98\%. We derive the remaining bias and estimate the switching probability from the solver's scores. With 192 labeled validation pairs, drawing equal numbers of stays and switches reduces the mean absolute error of the risk estimate from 13.42 to 4.68 percentage points.
 \end{abstract}
 
 \section{A source observed through eight sensors}
-We study how to estimate the error of a neural Poisson solver when the source switches regimes more often. We add a one-step memory update to the course example~\cite{course}, derive the bias left by exact reweighting, and use the solver's own scores to estimate the target transition proportions.
+A neural solver for a heated rod can use the previous sensor reading to interpret the current one. If the source starts switching regimes more often, relying on the previous reading can increase prediction error. We extend the course example~\cite{course} to model this change, calculate the bias of reweighting, and test a risk estimator based on stays and switches.
 
 \begin{figure}[ht]
 \centering
@@ -64,9 +64,9 @@ Both states have equal expected source energy, but~\eqref{field} suppresses high
 
 \newpage
 \section{A neural solver with one step of memory}
-The course example predicts from one snapshot with four modes and 33 sensors. Here 17 modes are observed through eight sensors. Different source spectra can produce similar readings. The branch combines two linear reconstructions using a weight inferred from both snapshots.
+The course example predicts from 33 measurements of a source with four modes. With eight sensors and 17 modes, sources with different spectra can give similar readings. The branch combines two linear reconstructions and uses the previous reading to help choose their weights.
 
-\paragraph{Why a quadratic score?}
+\paragraph{A score for the two regimes.}
 For~$z\in\{+,-\}$ set~$C_z=SV_zS^\top+0.02^2I_8$ and~$D=\operatorname{diag}(k^{-2})_{k=1}^{17}$. Within a state, the conditional mean of~$b_t$ given~$Y_t=y$ is~$B_z y$, where~$B_z=DV_z S^\top C_z^{-1}$. Indeed, the Gaussian residual~$b_t-B_zY_t$ has zero covariance with~$Y_t$ and is independent of it. Equal prior probabilities give the following posterior log odds from the two Gaussian densities~\cite{flam},
 \begin{equation}\label{odds}
 h_*(y)=\frac12\log\frac{\det C_-}{\det C_+}+\frac12 y^\top(C_-^{-1}-C_+^{-1})y\,.
@@ -88,7 +88,7 @@ v&=1-p+(2p-1)g(Y_1),\qquad
 w=\sig\big(h(Y_2)+\logit(v)\big),\label{update}\\
 \widehat b(Y)&=\big[A_2+w(A_1-A_2)\big]L^{-1}Y_2\,.\nonumber
 \end{align}
-Here~$\logit(v)=\log(v/(1-v))$. The update is exact with~\eqref{odds} and the corresponding conditional maps. In the fitted solver it is an architectural choice. Exchanging the matrices and negating~$h$ leaves the prediction invariant. Setting~$p=1/2$ in~\eqref{update} recovers the current-only network. The memory solver keeps~$p=0.9$ even after deployment.
+Here~$\logit(v)=\log(v/(1-v))$. With the true log odds~\eqref{odds} and conditional maps, this update returns the conditional mean. The trained network uses the same update with learned scores and matrices. Swapping the matrices and negating~$h$ leaves the prediction unchanged. The solver with memory keeps~$p=0.9$ at deployment. Setting~$p=1/2$ gives the comparison solver that uses just the current reading.
 
 \paragraph{Loss.}
 Orthogonality gives~$\|\widehat u_2-u_2\|_{L^2(0,1)}^2=|\widehat b-b_2|^2/(2\pi^4)$. Write~$e=\operatorname{tr}(D^2(V_++V_-))/2$ and measure risk in percent of expected solution energy,
@@ -98,7 +98,7 @@ Orthogonality gives~$\|\widehat u_2-u_2\|_{L^2(0,1)}^2=|\widehat b-b_2|^2/(2\pi^
 All layouts and transition laws share this denominator. At the same relative error, a low-energy solution contributes less to~\eqref{risk}. This criterion can hide large relative errors on individual cases.
 
 \newpage
-\section{What can validation recover?}
+\section{Risk estimation after a change in switching}
 Let~$C=\mathbf1\{Z_1=Z_2\}$ denote persistence. For a fixed solver write~$r_c=\E[\ell\mid C=c]$. The conditional pair laws stay fixed when the transition probability changes. Consequently
 \begin{equation}\label{mixture}
 R_q=q r_1+(1-q)r_0\,.
@@ -114,13 +114,13 @@ R_q-\E_p[\beta(Y)\ell]=\frac{q-p}{p(1-p)}\,\E_p[\cov_p(C,\ell\mid Y)]\,.
 \begin{proof}
 The full likelihood ratio is~$W=qC/p+(1-q)(1-C)/(1-p)$ by invariance within each stratum. Integrating out the hidden variables gives~$\beta(Y)=\E_p[W\mid Y]$. Subtracting the weighted risk from~$\E_p[W\ell]$ and conditioning on~$Y$ leaves~$\E_p[\cov_p(W,\ell\mid Y)]$. The slope of~$W$ as a function of~$C$ gives~\eqref{bias}.
 \end{proof}
-An exact match of observation distributions can still assign the wrong fraction of errors to switches. To measure this effect, define~$d(y)=2\sig(h_*(y))-1$. Relative to the product of the two stationary marginals, summing over the four state pairs gives the observation density
+For the same readings, the probability of a switch can differ between source and deployment. This is how bias can remain even with the exact ratio. To compute that ratio, define~$d(y)=2\sig(h_*(y))-1$. Summing over the four state pairs gives the density relative to the product of the two stationary marginals
 \begin{equation}\label{density}
 F_\rho(Y)=1+(2\rho-1)d(Y_1)d(Y_2),\qquad \beta(Y)=F_q(Y)/F_p(Y)\,.
 \end{equation}
 Indeed, the two state densities relative to their average are~$1+d$ and~$1-d$. Their equally weighted same-state products give~$1+d(Y_1)d(Y_2)$, and switching reverses the sign.
 
-\paragraph{Estimate the transition mix.}
+\paragraph{Estimating the probability of a stay.}
 Simulations can record~$C$ for source validation. Following kernel class proportion estimation~\cite{iyer}, take~$s(y)=2g(y)-1$, $T=s(Y_1)s(Y_2)$ and~$\mu_c=\E[T\mid C=c]$. If~$m_z=\E[s(Y_t)\mid Z_t=z]$, conditional independence gives~$\mu_1=(m_+^2+m_-^2)/2$ and~$\mu_0=m_+m_-$. Hence
 \begin{equation}\label{match}
 \mu_1-\mu_0=\tfrac12(m_+-m_-)^2,\qquad
@@ -132,7 +132,7 @@ For positive contrast the population moments identify~$q$ because~$\E_q T=q\mu_1
 \end{equation*}
 The feature is unchanged by a global swap of the learned branches. When the contrast vanishes, its first moment alone cannot identify~$q$.
 
-\paragraph{A negative control.}
+\paragraph{Uniform sensor spacing.}
 At~$\delta=0$, $\sin((18-k)\pi i/9)=-\sin(k\pi i/9)$. The covariance matrices~$C_+$ and~$C_-$ coincide. The past reading then carries no information about either regime and is independent of the current source and observation. Both risks~$r_c$ agree. All observed pair laws coincide, so even infinitely many unlabeled pairs cannot identify~$q$.
 
 
@@ -196,8 +196,8 @@ At~$\delta=0.05$, replacing pair KMM by the population ratio calculation raises 
 At~$q=0.1$ the standard deviation across fits rises from~$0.32$ points at~$\delta=0.05$ to~$2.44$ at~$\delta=0.20$. At the latter layout one network gives~$7.17$ percent and the others give~$2.22$--$2.33$ percent. All four fits enter the averages.
 
 \newpage
-\section{How many switches reach validation?}
-Table~\ref{tab:mae} averages the absolute difference between each estimate and its fitted network's reference risk. Scarce switches make the natural-count estimate unstable.
+\section{Validation with balanced transitions}
+Under frequent switching at deployment, the few switches observed at validation can carry most of the weight. Table~\ref{tab:mae} gives the mean absolute deviation from each fitted network's reference risk.
 
 \begin{table}[ht]
 \centering
@@ -219,8 +219,8 @@ q^2\frac{\operatorname{Var}(\ell\mid C=1)}{n_1}
 \end{equation*}
 At~$q=0.1$ the second term receives weight~$0.81$. Balancing raises the switch count about fivefold and lowers the error even with known~$q$ (13.11 to 4.53 points). At~$q=0.9$ plain validation slightly outperforms balanced matching (2.90 versus 2.98 points).
 
-\paragraph{Scope.}
-Balanced sampling requires a simulator that can generate labeled transitions. Changes in emissions can alter both losses in~\eqref{mixture}, and weak contrast in~\eqref{match} amplifies sampling error. The reported dispersions describe repetitions with shared fits. A single time series would require a separate sampling analysis.
+\paragraph{Limitations.}
+Balanced sampling needs a simulator that can generate labeled transitions. Changes in emissions can alter both conditional losses in~\eqref{mixture}. Close feature means in~\eqref{match} make~$\widehat q$ sensitive to sampling noise. The validation runs share the same fits. A single time series would also require accounting for dependence between pairs.
 
 \paragraph{Use of AI.}
 OpenAI Codex assisted with implementing and debugging the Python code and with drafting and editing the text.
