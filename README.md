@@ -1,6 +1,6 @@
 # When Sensor Snapshots Hide a Change in Dynamics
 
-Validating a neural Poisson solver under Markov switching**
+Validating a neural Poisson solver under Markov switching
 
 [Report (PDF)](output/pdf/report.pdf) · [Notebook](explore.ipynb) · [Experimental results](results/) · [LaTeX](report.tex)
 
