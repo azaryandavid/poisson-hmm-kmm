@@ -32,20 +32,20 @@ pdfauthor={David Azaryan},pdfsubject={Neural Networks for Scientific Computing}}
 \maketitle
 \vspace{-2.4em}
 \begin{abstract}
-Faster switching between two heating regimes leaves the distribution of each sensor snapshot unchanged. In a Poisson experiment it raises the normalized error of a neural solver with memory from 11.96\% to 26.25\%. Even the exact density ratio of observation pairs gives 16.98\%. We derive the missing conditional term and estimate switching frequency from a learned feature. Allocating half of 192 validation simulations to switches reduces the mean absolute error of this risk estimate from 13.42 to 4.68 percentage points.
+Faster switching between two heating regimes leaves the distribution of each sensor snapshot unchanged. In a Poisson experiment it raises the normalized error of a neural solver with memory from 11.96\% to 26.25\%. Reweighting by the exact density ratio of observation pairs estimates 16.98\%. We derive the residual bias and estimate the new switching frequency from a learned feature. With 192 labeled validation pairs, balancing stays and switches reduces this estimator's mean absolute error from 13.42 to 4.68 percentage points.
 \end{abstract}
 
 \section{A source observed through eight sensors}
-Eight sensors measure heating along a rod. A neural solver uses two snapshots to predict the current temperature. Can the readings alone reveal a rise in prediction error?
+We study how to estimate the error of a neural Poisson solver when the source switches regimes more often. We add a one-step memory update to the course example~\cite{course}, derive the bias left by exact reweighting, and use the solver's own scores to estimate the target transition proportions.
 
 \begin{figure}[ht]
 \centering
 \input{figures/observation.tex}
-\caption{Each hidden regime~$Z_t$ determines the distribution of a sensor vector~$Y_t$. Only the two vectors enter the solver. Deployment changes the probability~$\rho$ of staying in the same regime.}
+\caption{Each hidden regime~$Z_t$ generates a sensor vector~$Y_t$. The solver sees both readings. Deployment changes the probability~$\rho$ of staying in the same regime.}
 \label{fig:observation}
 \end{figure}
 
-The rod reaches equilibrium between readings. For unit conductivity and ends held at zero temperature, the signed source~$f_t$ and temperature~$u_t$ satisfy
+At each reading the rod is in equilibrium with unit conductivity and ends held at zero temperature. The source~$f_t$ and temperature~$u_t$ satisfy
 \begin{equation}\label{pde}
 -u_t''(x)=f_t(x),\qquad 0<x<1,\qquad u_t(0)=u_t(1)=0\,.
 \end{equation}
@@ -53,10 +53,10 @@ For~$f_t(x)=\sum_{k=1}^{17}a_{tk}\sin(k\pi x)$, twice differentiating the sines 
 \begin{equation}\label{field}
 u_t(x)=\pi^{-2}\sum_{k=1}^{17}b_{tk}\sin(k\pi x),\qquad b_{tk}=a_{tk}/k^2\,.
 \end{equation}
-The eight sensors report~$Y_t=Sa_t+\epsilon_t$, where~$S_{ik}=\sin(k\pi \xi_i)$, $\xi_i=(i+(-1)^i\delta)/9$ for~$i=1,\ldots,8$, and~$\epsilon_t\sim N(0,0.02^2I_8)$. The displacement~$\delta$ is a fraction of the uniform spacing. Each layout stays fixed across training and deployment.
+Eight sensors report~$Y_t=Sa_t+\epsilon_t$, where~$S_{ik}=\sin(k\pi \xi_i)$, $\xi_i=(i+(-1)^i\delta)/9$, and~$\epsilon_t\sim N(0,0.02^2I_8)$. The displacement~$\delta$ is measured in units of the uniform spacing.
 
 \paragraph{Hidden states.}
-In Figure~\ref{fig:observation}, $Z_1$ is uniform on~$\{+,-\}$. The hidden Markov model (HMM) keeps either state with probability~$\rho$ and switches otherwise. Given the states, the two coefficient vectors and both noise vectors are mutually independent. The coefficients are centered Gaussian with diagonal covariance~$V_\pm$, where
+The initial state~$Z_1$ is uniform on~$\{+,-\}$. The chain stays with probability~$\rho$ and switches otherwise. Given the states, the two coefficient vectors and both noise vectors are mutually independent. The coefficients are centered Gaussian with diagonal covariance~$V_\pm$, where
 \begin{equation*}
 (V_+)_{kk}=\frac{k^{-2}}{\sum_{j=1}^{17}j^{-2}},\qquad (V_-)_{kk}=(V_+)_{18-k,18-k}\,.
 \end{equation*}
@@ -64,7 +64,7 @@ Both states have equal expected source energy, but~\eqref{field} suppresses high
 
 \newpage
 \section{A neural solver with one step of memory}
-The course example uses four modes and 33 sensors~\cite{course}. Here eight sensors must distinguish 17 modes. The forward map in~\eqref{pde} is linear, but different source spectra can produce similar readings. A nonlinear branch can combine two linear reconstructions according to the inferred regime.
+The course example predicts from one snapshot with four modes and 33 sensors. Here 17 modes are observed through eight sensors. Different source spectra can produce similar readings. The branch combines two linear reconstructions using a weight inferred from both snapshots.
 
 \paragraph{Why a quadratic score?}
 For~$z\in\{+,-\}$ set~$C_z=SV_zS^\top+0.02^2I_8$ and~$D=\operatorname{diag}(k^{-2})_{k=1}^{17}$. Within a state, the conditional mean of~$b_t$ given~$Y_t=y$ is~$B_z y$, where~$B_z=DV_z S^\top C_z^{-1}$. Indeed, the Gaussian residual~$b_t-B_zY_t$ has zero covariance with~$Y_t$ and is independent of it. Equal prior probabilities give the following posterior log odds from the two Gaussian densities~\cite{flam},
@@ -138,7 +138,7 @@ At~$\delta=0$, $\sin((18-k)\pi i/9)=-\sin(k\pi i/9)$. The covariance matrices~$C
 
 \newpage
 \section{Numerical design}
-Each observation pair is an independent two-step trajectory. This isolates a single transition and avoids counting overlapping windows as independent observations. At each~$\delta\in\{0,0.025,0.05,0.10,0.20\}$, fit four networks. Compare the same fitted solvers at~$q=0.9,0.5,0.1$. The last setting reverses the relative frequencies of persistence and switching.
+Each observation pair is an independent two-step trajectory. At each~$\delta\in\{0,0.025,0.05,0.10,0.20\}$, fit four networks. Each fitted network sees the same sensor layout at~$q=0.9,0.5,0.1$. These cases retain the source transition law, remove dependence, or reverse the frequencies of persistence and switching.
 
 \paragraph{Training.}
 Draw 8,192 independent single frames at stationarity. Minimize mean squared coefficient distance using Adam~\cite{adam} with shuffled batches of 256, moment parameters~$(0.9,0.999)$ and numerical constant~$10^{-8}$. Initialize all parameters independently from~$N(0,0.02^2)$. Use step sizes~$0.01$, $0.002$ and~$0.0004$ for 40, 20 and 10 epochs, respectively. Retain the epoch with smallest squared error on 2,048 separate frames. Freeze the model before drawing validation pairs. A linear least-squares baseline uses the same training frames and no intercept.
@@ -152,7 +152,7 @@ In each of 12 repetitions per fit, draw~$n=192$ labeled source pairs and 192 unl
 The penalty stabilizes finite-sample weights. Projected accelerated gradient solves the quadratic program to a maximum projected residual below~$10^{-6}$ for half this objective. The exact-ratio control uses~\eqref{density} and normalizes its weights to sum to~$n$. It has access to both transition laws and the true emission densities.
 
 \paragraph{Two simulation designs.}
-The transition method~\eqref{match} uses the simulator's stay/switch label on the same 192 source pairs. Only about 19 switches are expected. A follow-up design simulates exactly 96 pairs from each stratum using fresh sources, retaining the original target sample. Both designs count the same number of labeled pairs. If a stratum is empty, pool the losses. For an exact tie of sample feature means, use the validation design's nominal persistence. No target states or target solutions enter the estimators.
+The transition method~\eqref{match} uses simulator labels~$C$ in addition to the source losses used by KMM. With natural counts, only about 19 switches are expected in 192 pairs. A second design simulates 96 pairs from each stratum and retains the same target readings. If a stratum is empty, pool the losses. If feature means tie exactly, use the design's nominal persistence. The known-persistence control uses true~$q$ in place of~$\widehat q$. All methods that estimate~$q$ use only sensor readings on the target side.
 
 \paragraph{Reference calculation.}
 For 65,536 independent pairs with~$\rho=1/2$, integrate over current solution uncertainty. In state~$z$, the conditional expected loss is
@@ -160,7 +160,10 @@ For 65,536 independent pairs with~$\rho=1/2$, integrate over current solution un
 \ell_z(Y)=\frac{100}{e}\left(|\widehat b(Y)-B_zY_2|^2+
 \operatorname{tr}(DV_zD-B_z C_z B_z^\top)\right)\,.
 \end{equation*}
-The trace is the residual variance from Gaussian conditioning. Average the sum over~$z=\pm1$ of~$\ell_z(Y)(1+z d(Y_2))(1+z(2q-1)d(Y_1))/2$. The factors multiplying~$\ell_z$ are the joint densities of the current state and pair relative to the product law. As a check on the same draws, weight realized losses by~$2q$ for stays and~$2(1-q)$ for switches.
+The trace is the residual variance from Gaussian conditioning. Average the sum over~$z=\pm1$ of~$\ell_z(Y)(1+z d(Y_2))(1+z(2q-1)d(Y_1))/2$. The factors multiplying~$\ell_z$ are the joint densities of the current state and pair relative to the product law. As a check on the same draws, weight realized losses by~$2q$ for stays and~$2(1-q)$ for switches. Reference risks are Monte Carlo estimates computed separately for every fitted solver.
+
+\paragraph{Reproduction.}
+Run \texttt{dynamics.py}, \texttt{balanced.py}, and \texttt{verify.py} in that order. The first two scripts use base seeds~$300000+10000j$ for~$j=0,\ldots,3$ at every layout, and contain the offsets for each independent draw. The last script checks the saved results and generates both tables and the plot data.
 
 \newpage
 \section{Results}
@@ -175,19 +178,14 @@ At~$\delta=0.05$ the memory update lowers the source risk from~$14.92$ to~$11.96
 
 \begin{table}[ht]
 \centering
-\caption{Frequent switching ($q=0.1$). Source and target risks, three validation estimates and the population observed-ratio limit, in percent. All columns are Monte Carlo averages.}
+\caption{Frequent switching ($q=0.1$). Reference risks and mean validation estimates are percentages of expected solution energy. The last column estimates the infinite-sample limit of reweighting by the exact pair ratio.}
 \label{tab:risks}
 \medskip
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
-$\delta$ & Source & Target & Current KMM & Pair KMM & Balanced & Exact ratio limit\\
+$\delta$ & Source risk & Target risk & Current KMM & Pair KMM & Balanced & Exact ratio limit\\
 \midrule
-0     & 50.84 & 50.84 & 49.78 & 50.00 & 51.34 & 50.84\\
-0.025 & 31.24 & 43.20 & 32.23 & 32.86 & 42.68 & 33.82\\
-0.050 & 11.96 & 26.25 & 12.52 & 12.89 & 26.55 & 16.98\\
-0.100 &  2.12 &  6.27 &  2.05 &  2.01 &  6.23 &  4.06\\
-0.200 &  1.65 &  3.51 &  1.59 &  1.61 &  3.63 &  3.31\\
-\bottomrule
+\input{tables/target-risk.tex}
 \end{tabular}
 \end{table}
 
@@ -210,14 +208,7 @@ Table~\ref{tab:mae} averages the absolute difference between each estimate and i
 \toprule
 Validation method & $q=0.9$ & $q=0.5$ & $q=0.1$\\
 \midrule
-Plain source average & 2.90 & 6.74 & 13.87\\
-Current-frame KMM & 3.10 & 6.85 & 13.73\\
-Pair KMM & 3.50 & 6.60 & 13.36\\
-Exact pair ratio, finite sample & 2.90 & 5.33 & 10.07\\
-Transition matching, natural counts & 2.92 & 8.74 & 13.42\\
-Transition matching, balanced counts & 2.98 & 3.29 & 4.68\\
-Known persistence, balanced counts & 2.59 & 2.75 & 4.53\\
-\bottomrule
+\input{tables/validation-mae.tex}
 \end{tabular}
 \end{table}
 

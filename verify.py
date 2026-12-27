@@ -119,18 +119,53 @@ def audit():
     return summary, balanced
 
 
-def figures(summary, balanced):
-    folder = Path(__file__).resolve().parent / "figures"
+def report_assets(summary, balanced):
+    root = Path(__file__).resolve().parent
+    stratified = {(row["delta"], row["rho"]): row for row in balanced}
     lines = ["delta source single risk pair transition ratio_limit"]
-    for row, strat in zip(summary, balanced):
+    risk_rows = []
+    for row in summary:
         if row["rho"] == .1:
+            strat = stratified[row["delta"], row["rho"]]
             lines.append(" ".join(str(v) for v in (row["delta"], row["source"], row["single"],
                          row["risk"], row["pair"], strat["estimate"], row["ratio_limit"])))
-    (folder / "curves.dat").write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
+            delta = f'{row["delta"]:.3f}' if row["delta"] else "0"
+            estimates = (row["source"], row["risk"], row["current"], row["pair"],
+                         strat["estimate"], row["ratio_limit"])
+            risk_rows.append((delta, estimates))
+    (root / "figures" / "curves.dat").write_text("\n".join(lines) + "\n",
+                                               encoding="ascii", newline="\n")
+
+    layout = .05
+    by_rho = {row["rho"]: row for row in summary if row["delta"] == layout}
+    mae_rows = [
+        (label, [by_rho[rho][field] for rho in TARGETS])
+        for label, field in (
+            ("Plain source average", "plain_mae"),
+            ("Current-frame KMM", "current_mae"),
+            ("Pair KMM", "pair_mae"),
+            ("Exact pair ratio, finite sample", "ratio_mae"),
+            ("Transition matching, natural counts", "transition_mae"),
+        )
+    ]
+    mae_rows.extend(
+        (label, [stratified[layout, rho][field] for rho in TARGETS])
+        for label, field in (
+            ("Transition matching, balanced counts", "error"),
+            ("Known persistence, balanced counts", "known_error"),
+        )
+    )
+    tables = root / "tables"
+    tables.mkdir(exist_ok=True)
+    for filename, rows in [("target-risk.tex", risk_rows), ("validation-mae.tex", mae_rows)]:
+        body = "".join(" & ".join([label, *[f"{v:.2f}" for v in values]]) + " \\\\\n"
+                       for label, values in rows)
+        (tables / filename).write_text(body + "\\bottomrule\n", encoding="ascii", newline="\n")
+    print("Wrote the report figure data and both numerical tables")
 
 
 if __name__ == "__main__":
     with threadpool_limits(limits=1):
         check_math()
         check_kmm()
-        figures(*audit())
+        report_assets(*audit())
